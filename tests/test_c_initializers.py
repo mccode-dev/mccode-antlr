@@ -28,6 +28,13 @@ def test_expr_parse_brace_list():
     assert expr.value == [1.0, 2.0, 3.0, 4.0]
 
 
+def test_expr_parse_single_element_brace_list():
+    """``{80}`` is a one-element vector, not the scalar 80."""
+    expr = Expr.parse('{80}')
+    assert expr.vector_known
+    assert expr.value == [80]
+
+
 @pytest.mark.parametrize('declaration, values', [
     ('double edges[4] = {1.0, 2.0, 3.0, 4.0};', [1.0, 2.0, 3.0, 4.0]),
     ('double edges[] = {1.0, 2.0};', [1.0, 2.0]),

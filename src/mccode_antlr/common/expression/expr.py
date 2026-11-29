@@ -410,11 +410,11 @@ class Expr(msgspec.Struct, dict=True, eq=False):
 
     @property
     def vector_known(self) -> bool:
-        return self.is_vector and len(self._exprs) > 1
+        return self.is_vector and (len(self._exprs) > 1 or self.object_type == ObjectType.initializer_list)
 
     @property
     def value(self):
-        if self.is_vector and not self.is_singular:
+        if self.vector_known:
             # Return list of Python values for each element
             result = []
             for e in map(_char_codes, self._exprs):
