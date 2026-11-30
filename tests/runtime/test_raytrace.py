@@ -120,3 +120,19 @@ def test_cpu_and_noacc_component():
     compile_and_run(instr, '-n 1 dummy=2', target={'acc': True})
 
 
+
+
+def test_ray_loops_handle_large_ncount():
+    # McCode#3230: a 32-bit loop index (MSVC long) wrapped for ncount >= 2^32,
+    # and the funnel must fail cleanly when it cannot allocate its batch
+    from mccode_antlr.compiler.c import instrument_source
+    from mccode_antlr import Flavor
+    instr = parse_mcstas_instr(dedent("""
+    define instrument test_ray_loops_handle_large_ncount(dummy=0.)
+    trace
+    component origin = without_noacc() at (0, 0, 0) absolute
+    end
+    """), registries=[in_memory])
+    source = instrument_source(instr, Flavor.MCSTAS, {}, False)
+    assert 'for (unsigned long long pidx=0 ; pidx < gpu_innerloop ; pidx++)' in source
+    assert 'if (!particles || !pbuffer)' in source
