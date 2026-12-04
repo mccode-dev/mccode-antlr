@@ -18,7 +18,7 @@ def test_split_branches_start_new_trace_rays():
                   include_runtime=True, embed_instrument_file=False, verbose=False)
     c_program = CTargetVisitor(instr, flavor=Flavor.MCSTAS, config=config).contents()
 
-    new_ray = 'if (SplitN_copies > 0) { DEBUG_LEAVE(); DEBUG_STATE(); DEBUG_ENTER(); DEBUG_STATE(); }'
+    new_ray = 'if (SplitN_copies > 0) { DEBUG_LEAVE(); particle_restore(_particle, &_particle_save); DEBUG_STATE(); DEBUG_ENTER(); DEBUG_STATE(); }'
     restore = '*_particle=Split_copies_particle;'
     assert new_ray in c_program
     assert c_program.index(new_ray) < c_program.index(restore)
