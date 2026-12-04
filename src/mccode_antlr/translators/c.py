@@ -517,10 +517,12 @@ class CTargetVisitor(TargetVisitor, target_language='c'):
                                shorten=self.display_source_path))
 
     def visit_macros(self):
-        from .c_macros import cogen_getvarpars_fct, cogen_getcompindex_fct, cogen_getparticlevar_fct
+        from .c_macros import (cogen_getvarpars_fct, cogen_getcompindex_fct, cogen_getparticlevar_fct,
+                               cogen_uservar_id_fct)
         self.out(cogen_getvarpars_fct(self.source))
         self.out(cogen_getparticlevar_fct(self._instrument_and_component_uservars()))
         self.out(cogen_getcompindex_fct(self.source))
+        self.out(cogen_uservar_id_fct(self._instrument_and_component_uservars()))
         self.embed_file('metadata-r.c')
         self.embed_file('mccode_main.c')
         self.out(f'/* end of generated C code for {self.source.name} */')

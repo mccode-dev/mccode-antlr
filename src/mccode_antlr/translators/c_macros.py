@@ -51,3 +51,23 @@ def cogen_getcompindex_fct(instr):
         "",
     ])
     return '\n'.join(lines)
+
+
+def cogen_uservar_id_fct(uservars):
+    """Id of a uservar, numbered as in particle_uservar_ptr; -1 if unknown or size differs (0: no check)"""
+    lines = [
+        "int particle_uservar_id(char *name, char *compname, size_t size)",
+        "{",
+        "  char fullname[256];",
+        '  if (compname && compname[0]) snprintf(fullname, sizeof(fullname), "%s_%i", name, _getcomp_index(compname));',
+        '  else snprintf(fullname, sizeof(fullname), "%s", name);',
+    ]
+    for index, var in enumerate(uservars):
+        lines.append(f'  if (!strcmp(fullname, "{var.name}")) '
+                     f'return (!size || size == sizeof(((_class_particle*)0)->{var.name})) ? {index} : -1;')
+    lines.extend([
+        "  return -1;",
+        "}",
+        "",
+    ])
+    return '\n'.join(lines)
