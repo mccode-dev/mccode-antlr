@@ -103,6 +103,7 @@ def header_pre_runtime(
     getuservar_byid = '\n'.join(
         [f'  case {i}: {{rval=(double)(p->{x.name}); s=0; break;}}'
          for i, x in enumerate(uservars) if is_numeric_scalar(x)])
+    uservar_ptr = '\n'.join(f'  case {i}: return (void*)&(p->{x.name});' for i, x in enumerate(uservars))
 
     uservar_init = ''
     for x in uservars:
@@ -301,6 +302,14 @@ def header_pre_runtime(
       }}
       if (suc!=0x0) {{*suc=s;}}
       return rval;
+    }}
+    
+    #pragma acc routine seq
+    void* particle_uservar_ptr(_class_particle *p, int id){{
+      switch(id){{
+    {uservar_ptr}
+      }}
+      return NULL;
     }}
     
     #pragma acc routine
