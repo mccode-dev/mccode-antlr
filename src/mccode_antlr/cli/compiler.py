@@ -38,6 +38,8 @@ def compile_script_parser(prog: str):
        help='Embed the instrument source code in the executable')
     aa('--verbose', action=BooleanOptionalAction, default=False,
        help='Verbose compiler/linker output')
+    aa('--experimental', action=BooleanOptionalAction, default=False,
+       help='Enable translator features that are not (yet) in upstream McCode; the generated C then differs from what mcstas/mcxtrace produce')
     aa('--parallel', action='store_true', default=False,
        help='Use MPI multi-process parallelism')
     aa('--gpu', action='store_true', default=False,
@@ -117,6 +119,7 @@ def mccode_compile_cmd(flavor, prog: str | None = None):
             enable_trace=args.trace,
             embed_instrument_file=args.source,
             verbose=args.verbose,
+            experimental=args.experimental,
             output=filename.with_suffix('.c') if args.dump_source else None,
         )
         binary, _ = mccode_compile(

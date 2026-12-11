@@ -154,6 +154,8 @@ def mccode_run_script_parser(prog: str):
     aa('--source', action=BooleanOptionalAction, default=False, help='Embed the instrument source code in the executable')
     aa('--verbose', action=BooleanOptionalAction, default=False,
        help='Verbose compiler and linker output')
+    aa('--experimental', action=BooleanOptionalAction, default=False,
+       help='Enable translator features that are not (yet) in upstream McCode; the generated C then differs from what mcstas/mcxtrace produce')
     aa('--capture', choices=CAPTURE_MODES, default='no',
        help="What to do with the simulation's own output: stream it to the terminal"
             " ('no', the default), keep it hidden unless the run fails ('yes'), or"
@@ -428,6 +430,7 @@ def mccode_run_cmd(flavor: Flavor):
         enable_trace=args.trace,
         embed_instrument_file=args.source,
         verbose=args.verbose,
+        experimental=args.experimental,
         output=args.output_file if args.output_file is not None else filename.with_suffix('.c')
     )
     target = dict(

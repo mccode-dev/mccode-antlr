@@ -31,10 +31,23 @@ Translate a McCode `.instr` file to C source code.
 | `--main` / `--no-main` | on | Emit a `main()` entry point (`--no-main` for external embedding) |
 | `--runtime` / `--no-runtime` | on | Embed McCode run-time libraries in the generated C |
 | `--verbose` / `--no-verbose` | off | Verbose output during translation |
+| `--experimental` / `--no-experimental` | off | Enable [experimental features](#experimental-features) that are not (yet) in upstream McCode |
 | `-g`, `--debug` / `--no-debug` | off | Emit debugging information in the generated C: `#line` directives and absolute source paths in `SIG_MESSAGE`. Without it, source locations are named relative to the registry that supplied them, so the output does not depend on this machine |
 | `-L` / `--line-directives` / `--no-line-directives` | — | Deprecated alias for `-g`/`--debug` |
 | `--trust-local-registries` / `--no-trust-local-registries` | off | Trust local registries restored from a serialized (`.json`) instrument |
 | `-v`, `--version` | — | Print the McCode version and exit |
+
+### Experimental features
+
+`--experimental` (also on the run and compile-only commands, and as `experimental=True` to
+`Simulation.source` and `Simulation.compile`) turns on translator features proposed for, but not
+yet part of, upstream McCode. Instruments that rely on them do not translate the same way with
+`mcstas` or `mcxtrace`, and the features may change before upstream adopts them.
+
+- **USERVARS initializers.** A USERVARS declaration may carry an initializer, applied to every
+  new particle: `double scale = 2.5;`, `int lut[] = {1, 2, 3, 4};`,
+  `double m[2][3] = {{1, 2, 3}, {4, 5, 6}};`. An unsized array takes its size from the
+  initializer. Without the option, array USERVARS are left uninitialized.
 
 
 ---
@@ -67,6 +80,7 @@ Compile and run an instrument simulation.
 | `-t` / `--trace` / `--no-trace` | Trace particles through the instrument — compiles in trace support *and* enables it at runtime (default: off) |
 | `--source` / `--no-source` | Embed the instrument source code in the binary |
 | `--verbose` / `--no-verbose` | Verbose compiler and linker output |
+| `--experimental` / `--no-experimental` | Enable [experimental features](#experimental-features) (default: off) |
 | `--capture {no,yes,tee,tui}` | Where the simulation's own output goes (default: `no`, i.e. straight to your terminal) |
 | `-g`, `--gravitation` | Enable gravitation for all trajectories |
 | `-m`, `--mesh` | Treat multiple scanned parameters as a multidimensional grid scan |
@@ -202,6 +216,7 @@ Accepts `.instr`, `.json`, or pre-generated `.c` files.
 | `-t` / `--trace` / `--no-trace` | on | Enable *trace* mode for instrument display |
 | `--source` / `--no-source` | off | Embed the instrument source in the executable |
 | `--verbose` / `--no-verbose` | off | Verbose compiler/linker output |
+| `--experimental` / `--no-experimental` | off | Enable [experimental features](#experimental-features) |
 | `--parallel` | off | Use MPI multi-process parallelism; names the binary `<instr>.mpi.out` |
 | `--gpu` | off | Use GPU OpenACC parallelism; names the binary `<instr>.acc.out` |
 | `--nexus` | off | Enable NeXus output support (not part of the binary name) |

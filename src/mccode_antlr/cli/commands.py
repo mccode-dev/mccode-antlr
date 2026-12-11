@@ -28,6 +28,8 @@ def mccode_script_parse(prog: str):
     parser.add_argument('-L', '--line-directives', action=BooleanOptionalAction,
                         default=None,
                         help='Deprecated alias for --debug')
+    parser.add_argument('--experimental', action=BooleanOptionalAction, default=False,
+                        help='Enable translator features that are not (yet) in upstream McCode; the generated C then differs from what mcstas/mcxtrace produce')
     parser.add_argument('--trust-local-registries', action=BooleanOptionalAction, default=None,
                         help='Trust local registries from a serialized instrument')
 
@@ -69,6 +71,7 @@ def mccode(flavor: Flavor):
                   include_runtime=args.runtime,
                   embed_instrument_file=args.source,
                   verbose=args.verbose,
+                  experimental=args.experimental,
                   output=args.output_file if args.output_file is not None else args.filename.with_suffix('.c')
                   )
     apply_registry_trust(args)

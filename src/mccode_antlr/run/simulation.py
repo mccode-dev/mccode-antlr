@@ -49,6 +49,7 @@ class Simulation:
         verbose: bool = False,
         debug : bool = False,
         line_directives: bool | None = None,
+        experimental: bool = False,
     ):
         """
         Output the C source code of the instrument to a specified directory or CWD.
@@ -63,6 +64,7 @@ class Simulation:
             'include_runtime': runtime,
             'embed_instrument_file': embed,
             'verbose': verbose,
+            'experimental': experimental,
             'output': directory / f'{self.instr.name}.c',
         }
         visitor = CTargetVisitor(self.instr, flavor=self.flavor, config=config,
@@ -81,6 +83,7 @@ class Simulation:
         process_count: int | str = 'auto',
         force: bool = False,
         create_directory: bool = True,
+        experimental: bool = False,
     ) -> 'Simulation':
         """Compile the instrument to a binary.
 
@@ -96,6 +99,7 @@ class Simulation:
         :param process_count: MPI process count, or 'auto' to let the launcher decide.
         :param force: Re-compile even if the binary already exists.
         :param create_directory: Create the directory if it doesn't exist.
+        :param experimental: Enable translator features not (yet) in upstream McCode.
         :returns: self, to allow method chaining.
         """
         from os import access, X_OK
@@ -127,7 +131,8 @@ class Simulation:
         # Whether an existing binary can be reused is decided inside
         # compile_instrument, which checks that it was built from this instrument
         # for this target -- not merely that a file exists at the path.
-        config = {'enable_trace': trace, 'embed_instrument_file': source, 'verbose': verbose}
+        config = {'enable_trace': trace, 'embed_instrument_file': source, 'verbose': verbose,
+                  'experimental': experimental}
         self._binary, self._target = mccode_compile(
             self.instr, binary_path, self.flavor, target=target, config=config, replace=force
         )
