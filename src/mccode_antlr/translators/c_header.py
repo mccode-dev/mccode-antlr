@@ -118,6 +118,11 @@ def header_pre_runtime(
             else:
                 uservar_init += f'\np->{x.name}={x.init};'
         elif (x.dtype not in ('double', 'MCNUM', 'int') and x.init is None) or x.is_pointer or x.is_array:
+            if experimental and x.init is None:
+                # Not (yet) upstream: start every particle from zero, so arrays and structs are
+                # zeroed, pointers NULL and char arrays empty, terminated strings.
+                uservar_init += f'\nmemset(&(p->{x.name}), 0, sizeof(p->{x.name}));'
+                continue
             array_str = ' array' if x.is_pointer or x.is_array else ''
             logger.warning(f'USERVAR {x.name} is of type {x.dtype}{array_str} and may need specific '
                            'per-particle initialization through an EXTEND block')

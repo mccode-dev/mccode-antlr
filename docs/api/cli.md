@@ -48,6 +48,10 @@ yet part of, upstream McCode. Instruments that rely on them do not translate the
   new particle: `double scale = 2.5;`, `int lut[] = {1, 2, 3, 4};`,
   `double m[2][3] = {{1, 2, 3}, {4, 5, 6}};`. An unsized array takes its size from the
   initializer. Without the option, array USERVARS are left uninitialized.
+- **Zeroed USERVARS.** A USERVAR without an initializer that is not a numeric scalar (which
+  is always set to zero) is zeroed for every new particle: arrays and structs are cleared,
+  pointers start as `NULL` and `char` arrays as empty strings. Without the option these
+  start each particle with whatever was in memory.
 
 
 ---

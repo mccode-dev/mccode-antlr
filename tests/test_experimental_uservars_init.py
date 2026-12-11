@@ -12,6 +12,24 @@ COMP = dedent("""\
     END
     """)
 
+# Without initializers, --experimental zeroes what is otherwise left uninitialized
+ZERO_INSTR = dedent("""\
+    DEFINE INSTRUMENT uservars_zero()
+    USERVARS %{
+    char label[3];
+    char names[2][8];
+    int counts[4];
+    int * ptr;
+    %}
+    TRACE
+    COMPONENT first = Arm() AT (0, 0, 0) ABSOLUTE EXTEND %{
+      printf("label=%zu names=%zu counts=%d ptr=%d\\n", strlen(label), strlen(names[1]),
+             counts[0] + counts[3], ptr == NULL);
+      strcpy(label, "ab"); strcpy(names[1], "abcdefg"); counts[0] = counts[3] = 5; ptr = &(counts[1]);
+    %}
+    END
+    """)
+
 # Each ray prints its starting values, then changes them: per-particle initialization
 # means every ray prints the same line.
 INSTR = dedent("""\
@@ -32,20 +50,20 @@ INSTR = dedent("""\
     """)
 
 
-def _parse():
+def _parse(instr=INSTR):
     from mccode_antlr.loader import parse_mcstas_instr
     from mccode_antlr.reader.registry import InMemoryRegistry
     registry = InMemoryRegistry('test_experimental_uservars_init')
     registry.add_comp('Tallied', COMP)
-    return parse_mcstas_instr(INSTR, registries=[registry])
+    return parse_mcstas_instr(instr, registries=[registry])
 
 
-def _translate(**config):
+def _translate(instr=INSTR, **config):
     from mccode_antlr import Flavor
     from mccode_antlr.translators.c import CTargetVisitor
     config.update(default_main=True, enable_trace=False, portable=False,
                   include_runtime=False, embed_instrument_file=False, verbose=False)
-    return CTargetVisitor(_parse(), flavor=Flavor.MCSTAS, config=config).contents()
+    return CTargetVisitor(_parse(instr), flavor=Flavor.MCSTAS, config=config).contents()
 
 
 def _uservar_init(contents):
@@ -64,3 +82,18 @@ def test_experimental_initializers_apply_to_every_particle():
     results, _ = compile_and_run(_parse(), '-n 3', config={'experimental': True})
     lines = [x for x in results.decode('utf-8').splitlines() if x.startswith('scale=')]
     assert lines == ['scale=2.5 lut=1,4 m=2,6 zeros=0 tally=2'] * 3
+
+
+def test_zeroing_needs_experimental():
+    assert 'memset' not in _uservar_init(_translate(ZERO_INSTR))
+    init = _uservar_init(_translate(ZERO_INSTR, experimental=True))
+    for name in ('label', 'names', 'counts', 'ptr'):
+        assert f'memset(&(p->{name}), 0, sizeof(p->{name}));' in init
+
+
+@compiled_test
+def test_experimental_zeroes_every_particle():
+    from mccode_antlr.utils import compile_and_run
+    results, _ = compile_and_run(_parse(ZERO_INSTR), '-n 3', config={'experimental': True})
+    lines = [x for x in results.decode('utf-8').splitlines() if x.startswith('label=')]
+    assert lines == ['label=0 names=0 counts=0 ptr=1'] * 3
