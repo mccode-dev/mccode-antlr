@@ -1,5 +1,6 @@
 """Header lines other than Param, as written by MPI runs (Nodes) and mcmerge (Merged_from),
-are kept as themselves, never read as parameters; they survive a write and a combination."""
+are kept as themselves, never read as parameters; they survive a write and a combination.
+So do instrument lines after Embedded_runtime, such as newer runtimes' MPI_enabled."""
 from textwrap import dedent
 
 _SIM = dedent("""\
@@ -122,3 +123,19 @@ def test_combining_differing_node_counts_drops_nodes(tmp_path):
     for i, (x, y) in enumerate([(2, 4), (2, None), (None, 2)]):
         write_combined_mccode_dats([dat('a.dat', x), dat('b.dat', y)], tmp_path / f'{i}.dat')
         assert '# Nodes:' not in (tmp_path / f'{i}.dat').read_text()
+
+
+def test_sim_keeps_extra_instrument_lines(tmp_path):
+    from mccode_antlr.loader.simfile import SimFile, combine_mccode_sims
+    flags = '  MPI_enabled: yes\n  OpenACC_enabled: no\n  NeXus_enabled: no\n'
+    text = _SIM.format(extra='').replace('  Embedded_runtime: yes\n', '  Embedded_runtime: yes\n' + flags)
+    expected = {'MPI_enabled': ['yes'], 'OpenACC_enabled': ['no'], 'NeXus_enabled': ['no']}
+    instr = SimFile.parse(text).instrument
+    assert instr.Embedded_runtime and instr.extra == expected
+
+    SimFile.parse(text).save(tmp_path / 'mccode.sim')
+    assert flags in (tmp_path / 'mccode.sim').read_text()
+    assert SimFile.load(tmp_path / 'mccode.sim').instrument.extra == expected
+
+    both = combine_mccode_sims([SimFile.parse(text), SimFile.parse(text)])
+    assert both.instrument.extra == expected

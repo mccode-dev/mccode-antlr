@@ -66,21 +66,27 @@ class SimFileInstrument:
     Trace_enabled: bool
     Default_main: bool
     Embedded_runtime: bool
+    # Other `key: value` lines after Embedded_runtime, e.g., MPI_enabled, in file order
+    extra: dict[str, list[str]] = field(default_factory=dict)
 
     @staticmethod
     def parse(contents: str):
         contents = contents.strip()
         lines = contents.split('\n')
-        if len(lines) != 7:
-            raise RuntimeError(f"Expected 7 lines in instrument, got {len(lines)}")
+        if len(lines) < 7:
+            raise RuntimeError(f"Expected at least 7 lines in instrument, got {len(lines)}")
         name = lines[0].strip()
         keywords = ['File', 'Source', 'Parameters', 'Trace_enabled', 'Default_main', 'Embedded_runtime']
-        file, source, parameters, trace, default, embed = read_keywords(lines[1:], keywords)
+        file, source, parameters, trace, default, embed = read_keywords(lines[1:7], keywords)
+        extra = {}
+        for line in lines[7:]:
+            key, _, value = line.partition(':')
+            extra.setdefault(key.strip(), []).append(value.strip())
         trace = trace == 'yes'
         default = default == 'yes'
         embed = embed == 'yes'
         return SimFileInstrument(name=name, File=file, Source=source, Parameters=parameters, Trace_enabled=trace,
-                                 Default_main=default, Embedded_runtime=embed)
+                                 Default_main=default, Embedded_runtime=embed, extra=extra)
 
     def to_file(self, file):
         print(f'begin instrument: {self.name}', file=file)
@@ -90,6 +96,9 @@ class SimFileInstrument:
         print(f"  Trace_enabled: {'yes' if self.Trace_enabled else 'no'}", file=file)
         print(f"  Default_main: {'yes' if self.Default_main else 'no'}", file=file)
         print(f"  Embedded_runtime: {'yes' if self.Embedded_runtime else 'no'}", file=file)
+        for key, values in self.extra.items():
+            for value in values:
+                print(f"  {key}: {value}", file=file)
         print(f'end instrument', file=file)
 
     def __contains__(self, other):
@@ -116,7 +125,8 @@ class SimFileInstrument:
         default = self.Default_main and other.Default_main
         embed = self.Embedded_runtime and other.Embedded_runtime
         return SimFileInstrument(name=name, File=file, Source=source, Parameters=parameters, Trace_enabled=trace,
-                                 Default_main=default, Embedded_runtime=embed)
+                                 Default_main=default, Embedded_runtime=embed,
+                                 extra=_combine_extra(self.extra, other.extra))
 
 
 @dataclass
