@@ -198,7 +198,8 @@ class CTargetVisitor(TargetVisitor, target_language='c'):
         def extract_declares(name, raw_c_obj):
             # TODO decide if this should be raw_c_obj.translated or raw_c_obj.source
             c_decs = extract_c_declared_variables(raw_c_obj.to_c(), user_types=self.typedefs)
-            if any(d.init is not None for d in c_decs):
+            # With 'experimental' the initializers are applied per particle (see header_pre_runtime)
+            if not self.config.get('experimental') and any(d.init is not None for d in c_decs):
                 logger.critical(f'Warning USERVARS block from {name} contains assignment(s) (= sign).')
                 logger.critical('        Move them to an EXTEND section. May fail at compile')
             return c_decs

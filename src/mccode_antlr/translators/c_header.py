@@ -1,5 +1,6 @@
 import re
 import logging
+import msgspec
 from textwrap import dedent
 from .c_listener import CDeclarator
 from ..instr import Instr
@@ -105,8 +106,18 @@ def header_pre_runtime(
          for i, x in enumerate(uservars) if is_numeric_scalar(x)])
 
     uservar_init = ''
+    experimental = config.get('experimental', False)
     for x in uservars:
-        if (x.dtype not in ('double', 'MCNUM', 'int') and x.init is None) or x.is_pointer or x.is_array:
+        if experimental and x.init is not None and isinstance(x.declare, str):
+            # Not (yet) upstream: apply any USERVARS initializer to every new particle.
+            # Arrays cannot be assigned, so initialize a same-shaped local and copy it.
+            if x.is_array:
+                local = msgspec.structs.replace(x, declare='_mccode_uservar_init')
+                uservar_init += (f'\n{{ {local.as_struct_member()} = {x.init}; '
+                                 f'memcpy(p->{x.name}, _mccode_uservar_init, sizeof(p->{x.name})); }}')
+            else:
+                uservar_init += f'\np->{x.name}={x.init};'
+        elif (x.dtype not in ('double', 'MCNUM', 'int') and x.init is None) or x.is_pointer or x.is_array:
             array_str = ' array' if x.is_pointer or x.is_array else ''
             logger.warning(f'USERVAR {x.name} is of type {x.dtype}{array_str} and may need specific '
                            'per-particle initialization through an EXTEND block')

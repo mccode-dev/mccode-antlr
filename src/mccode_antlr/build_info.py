@@ -109,6 +109,7 @@ def build_info_payload(source, flavor, config: dict) -> dict:
         'default_main': bool(config.get('default_main')),
         'portable': bool(config.get('portable')),
         'runtime_embedded': bool(config.get('include_runtime')),
+        'experimental': bool(config.get('experimental')),
     }
 
 
@@ -300,7 +301,7 @@ def query_binary_metadata(binary: str | Path, name: str, source: str) -> str | N
 CACHE_KEYS = (
     MAGIC_KEY, 'generator_version', 'flavor', 'mccode_version', 'instrument',
     'source_hash', 'trace', 'embed_source', 'default_main', 'portable',
-    'runtime_embedded',
+    'runtime_embedded', 'experimental',
 )
 
 
