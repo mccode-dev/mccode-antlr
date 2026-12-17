@@ -1,15 +1,17 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import sys
 import pooch
+from contextlib import contextmanager
 from functools import cache
 from pathlib import Path, PurePosixPath
 from re import Pattern
 from typing import Type, Any
 from msgspec import Struct
 import requests
-from time import sleep
+from time import sleep, time
 from packaging.version import Version, InvalidVersion
 
 from mccode_antlr.version import version as mccode_antlr_version
@@ -62,12 +64,57 @@ def _dedupe_identical_paths(paths: list[Path]) -> Path | None:
     return sorted(paths, key=str)[0]
 
 
+@contextmanager
+def _download_lock(target: Path, timeout: float = 600.0):
+    """Hold a lock file next to *target* while it is downloaded, so that only one
+    process puts it in place. Otherwise, on Windows, a process replacing the file
+    makes the others fail to replace or read it ("Permission denied"). A lock
+    older than *timeout* seconds is taken over (left by a process that died)."""
+    lock = target.with_name(target.name + '.lock')
+    waited = 0.0
+    while True:
+        try:
+            os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+            break
+        except FileExistsError:
+            pass
+        try:
+            stale = os.stat(lock).st_mtime < time() - timeout
+        except OSError:  # removed in the meantime (or being removed, on Windows)
+            stale = False
+        if stale or waited > timeout:
+            try:
+                os.unlink(lock)
+            except OSError:
+                pass
+            waited = 0.0
+        else:
+            sleep(0.05)
+            waited += 0.05
+    try:
+        yield
+    finally:
+        try:
+            os.unlink(lock)
+        except OSError:
+            pass
+
+
 def pooch_fetch(pooch_instance, filename: str) -> Path:
-    """pooch_instance.fetch(filename), safe for parallel downloads into one cache
-    (workaround until https://github.com/fatiando/pooch/pull/554 is released)."""
+    """pooch_instance.fetch(filename), safe for parallel downloads into one cache.
+    Creating the directory here is a workaround until
+    https://github.com/fatiando/pooch/pull/554 is released."""
     directory = getattr(pooch_instance, 'abspath', None)
     if directory is not None:
-        Path(directory, filename).parent.mkdir(parents=True, exist_ok=True)
+        target = Path(directory, filename)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if not target.exists():
+            with _download_lock(target):
+                return _pooch_fetch_retried(pooch_instance, filename)
+    return _pooch_fetch_retried(pooch_instance, filename)
+
+
+def _pooch_fetch_retried(pooch_instance, filename: str) -> Path:
     for attempt in range(5):
         try:
             return Path(pooch_instance.fetch(filename))
