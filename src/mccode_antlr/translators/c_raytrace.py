@@ -253,9 +253,19 @@ def cogen_raytrace(source, ok_to_skip):
     return '\n'.join(lines)
 
 
+#: First McCode runtime with funnel_compact() and funnel_split_expand(), mccode-dev/McCode#3349.
+#: Placeholder until that PR is released: set it to the release that ships it.
+FUNNEL_EXACT_SPLIT = '3.12.0'
+
+
 def cogen_funnel(source, ok_to_skip):
+    from packaging.version import Version
     from ..common.utilities import escape_str_for_c
+    from ..reader.registry import mccode_registry_version
     logger.debug(f'{source.name}: generating GPU/CPU -DFUNNEL layout')
+    # Exact SPLIT N, thread-local rays and -DFUNNEL_KBREAK=N, as McCode's cogen_rt_funnel
+    exact = mccode_registry_version() >= Version(FUNNEL_EXACT_SPLIT)
+    splits = [c for c in source.components if c.split is not None]
 
     lines = [
         "",
@@ -305,11 +315,22 @@ def cogen_funnel(source, ok_to_skip):
         "",
         "  // create particles struct and pointer arrays (same memory used by all batches)",
         "  _class_particle* particles = malloc(gpu_innerloop*sizeof(_class_particle));",
-        "  _class_particle* pbuffer = malloc(gpu_innerloop*sizeof(_class_particle));",
-        "  if (!particles || !pbuffer) {",
+    ])
+    if not exact:
+        lines.append("  _class_particle* pbuffer = malloc(gpu_innerloop*sizeof(_class_particle));")
+    lines.extend([
+        f"  if (!particles{'' if exact else ' || !pbuffer'}) {{",
         '    fprintf(stderr, "Error: cannot allocate %llu particles (raytrace_all_funnel). Use a smaller --gpu_innerloop.\\n", (unsigned long long)gpu_innerloop);',
         "    exit(-1);",
         "  }",
+    ])
+    if exact:  # one buffer per SPLIT keeps the rays that arrive there
+        for c in splits:
+            lines.extend([
+                f"  _class_particle* split_save_{c.name} = malloc(gpu_innerloop*sizeof(_class_particle));",
+                f'  if (!split_save_{c.name}) {{ fprintf(stderr, "Error: cannot allocate SPLIT buffer (raytrace_all_funnel). Use a smaller --gpu_innerloop.\\n"); exit(-1); }}',
+            ])
+    lines.extend([
         "  long livebatchsize = gpu_innerloop;",
         "",
         #  // we need this override, since "comp" is not defined in raytrace() - see section-wide define
@@ -340,13 +361,27 @@ def cogen_funnel(source, ok_to_skip):
         '    // iterate components'
     ])
     cpu_last = not source.components[0].cpu if len(source.components) else False
+    particle = "&_particle_local" if exact else "&particles[pidx]"
+    store = ["      particles[pidx] = _particle_local;"] if exact else []
     for index, comp in enumerate(source.components):
         if not comp.type.acc:
             logger.debug(f'Component {comp.name} is NOACC, CPUONLY={comp.cpu}; FUNNEL mode enabled, SPLIT within buffer')
             lines.append('        #define JUMP_FUNNEL')
         if index > 0 and (comp.cpu != cpu_last or comp.split is not None):
+            lines.extend(store)
             lines.append("    }")
-            if comp.split is not None:
+            if comp.split is not None and exact:
+                n = comp.name
+                lines.extend([
+                    '',
+                    f"    // SPLIT {comp.split:p}: exactly SplitS copies of each live ray, in rounds that fit the buffer",
+                    f"    long split_L_{n} = funnel_compact(particles, split_save_{n}, livebatchsize, gpu_innerloop);",
+                    f"    long SplitS_{n} = {comp.split:p}; // evaluated once per batch: must not depend on the ray",
+                    f"    for (long split_done_{n} = 0; split_L_{n} > 0 && split_done_{n} < SplitS_{n}; split_done_{n} += gpu_innerloop / split_L_{n}) {{",
+                    f"    livebatchsize = funnel_split_expand(particles, split_save_{n}, split_L_{n}, split_done_{n}, SplitS_{n}, gpu_innerloop);",
+                ])
+                logger.debug(f'-> exact SPLIT at component {comp.name}')
+            elif comp.split is not None:
                 lines.extend([
                     '',
                     "    // SPLIT with available livebatchsize ",
@@ -375,7 +410,11 @@ def cogen_funnel(source, ok_to_skip):
                 ])
             lines.extend([
                 "    for (unsigned long pidx=0 ; pidx < livebatchsize ; pidx++) {",
-                "      _class_particle* _particle = &particles[pidx];",
+            ])
+            if exact:
+                lines.append("      _class_particle _particle_local = particles[pidx]; // thread-local during the kernel, as in the default loop")
+            lines.extend([
+                f"      _class_particle* _particle = {particle};",
                 "      _class_particle _particle_save;",
             ])
 
@@ -423,14 +462,29 @@ def cogen_funnel(source, ok_to_skip):
 
         lines.append("        _particle->_index++;")
         lines.append("      }")
+        if exact and not comp.cpu:  # -DFUNNEL_KBREAK=N: start a new kernel after every N-th component
+            lines.extend([
+                f"#if defined(FUNNEL_KBREAK) && ({index + 1} % FUNNEL_KBREAK) == 0",
+                *store,
+                "    }",
+                "    #pragma acc parallel loop present(particles[0:livebatchsize])",
+                "    for (unsigned long pidx=0 ; pidx < livebatchsize ; pidx++) {",
+                "      _class_particle _particle_local = particles[pidx];",
+                "      _class_particle* _particle = &_particle_local;",
+                "      _class_particle _particle_save;",
+                "#endif",
+            ])
         cpu_last = comp.cpu
 
+    lines.extend([*store, '    }'])
+    if exact:
+        # a round loop opens only at a SPLIT after the first component
+        lines.extend("    } // SPLIT rounds" for c in splits if c is not source.components[0])
     lines.extend([
-        '    }',
         "  } // outer loop / particle batches",
         "",
         "  free(particles);",
-        "  free(pbuffer);",
+        *([f"  free(split_save_{c.name});" for c in splits] if exact else ["  free(pbuffer);"]),
         "",
         '  printf("\\n");',
         "} /* raytrace_all_funnel */",
