@@ -282,6 +282,8 @@ def cogen_funnel(source, ok_to_skip):
         "  #ifdef OPENACC",
         "  #undef strlen",
         "  #undef strcmp",
+        "  #define strcmp(a,b) str_comp(a,b) // WHEN expressions run on the GPU",
+        "  #define strlen(a) str_len(a)",
         "  #undef exit",
         "  #undef printf",
         "  #undef sprintf",

@@ -178,3 +178,21 @@ def test_funnel_group():
     assert last.index('mccoordschange(_last_var') < last.index('_particle->_index == 3')
     assert 'if (SCATTERED) _particle->_index = 3;' in funnel
     assert funnel.count('else particle_restore(_particle, &_particle_save); // not SCATTERED in GROUP') == 1
+
+
+def test_funnel_when_string_functions():
+    # WHEN expressions run on the GPU in FUNNEL, where strcmp and strlen do not exist
+    from mccode_antlr.compiler.c import instrument_source
+    from mccode_antlr import Flavor
+    instr = parse_mcstas_instr(dedent("""
+    define instrument test_funnel_when(string s="0")
+    trace
+    component origin = without_noacc() at (0, 0, 0) absolute
+    component second = without_noacc() when (strlen(s) && strcmp(s, "0")) at (0, 0, 1) absolute
+    end
+    """), registries=[in_memory])
+    source = instrument_source(instr, Flavor.MCSTAS, {}, False)
+    funnel = source[source.index('void raytrace_all_funnel'):source.index('} /* raytrace_all_funnel */')]
+    when = funnel.index('// conditional WHEN')
+    for name, define in (('strcmp', '#define strcmp(a,b) str_comp(a,b)'), ('strlen', '#define strlen(a) str_len(a)')):
+        assert funnel.rindex(f'#undef {name}', 0, when) < funnel.index(define) < when
