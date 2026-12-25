@@ -420,10 +420,10 @@ def cogen_funnel(source, ok_to_skip):
 
         lines.extend([
             f'      // {comp.name}',
-            f'      if (!ABSORBED && _particle->_index == {index+1}) {{',
         ])
         if not ok_to_skip[index]:
             lines.extend([
+                "      if (!ABSORBED) { // also when skipping this comp, e.g. SCATTERED in GROUP",
                 "        #ifndef MULTICORE",
                 f"        if (_{comp.name}_var._rotation_is_identity) {{",
                 f"          coords_get(coords_add(coords_set(x,y,z), _{comp.name}_var._position_relative),&x, &y, &z);",
@@ -432,8 +432,11 @@ def cogen_funnel(source, ok_to_skip):
                 "        {",
                 f"          mccoordschange(_{comp.name}_var._position_relative, _{comp.name}_var._rotation_relative, _particle);",
                 '        }',
-                "        _particle_save = *_particle;",
+                "      }",
             ])
+        lines.append(f'      if (!ABSORBED && _particle->_index == {index+1}) {{')
+        if not ok_to_skip[index]:
+            lines.append("        _particle_save = *_particle;")
         if len(comp.type.trace) or len(comp.extend):
             if comp.when is not None:
                 lines.append(f'    if (({comp.when:p}))  // conditional WHEN')
@@ -449,16 +452,16 @@ def cogen_funnel(source, ok_to_skip):
             ln = group.last.name
             lid = group.last_id
             lines.extend([
-                f'    // GROUP {group.name}: from {group.first.name} [{group.first_id}] to {ln} [{lid}]',
+                f'    // GROUP {group.name}: from {group.first.name} [{group.first_id}] to {ln} [{1+lid}]',
                 # Skip over when SCATTERED in the group:
-                f'    if (SCATTERED) _particle->_index = {lid}; '
-                '// when SCATTERED in GROUP: reach exit of GROUP after {ln}',
+                f'    if (SCATTERED) _particle->_index = {1+lid}; '
+                f'// when SCATTERED in GROUP: reach exit of GROUP after {ln}',
                 #
             ])
             if index == lid:
                 lines.append('    else ABSORBED=1; // Not SCATTERED by end of GROUP: removes left events')
-            else:
-                lines.append("      else ABSORBED=0; // not SCATTERED within GROUP: always tries next")
+            elif not ok_to_skip[index]:  # an Arm has nothing to restore
+                lines.append("      else particle_restore(_particle, &_particle_save); // not SCATTERED in GROUP, restore")
 
         lines.append("        _particle->_index++;")
         lines.append("      }")

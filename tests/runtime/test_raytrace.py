@@ -157,3 +157,24 @@ def test_funnel_exact_split(monkeypatch):
     assert 'funnel_compact(particles, split_save_second, livebatchsize, gpu_innerloop)' in funnel
     assert 'free(split_save_second);' in funnel
     assert funnel.count('{') == funnel.count('}') + 1  # the function's own closing brace is cut off
+
+
+def test_funnel_group():
+    # McCode#3349: rays that skip a GROUP member still need its coordinate transform,
+    # not SCATTERED rays are restored, and SCATTERED rays also skip the last member
+    from mccode_antlr.compiler.c import instrument_source
+    from mccode_antlr import Flavor
+    instr = parse_mcstas_instr(dedent("""
+    define instrument test_funnel_group(dummy=0.)
+    trace
+    component origin = without_noacc() at (0, 0, 0) absolute
+    component first = without_noacc() at (0, 0, 1) absolute group g
+    component last = without_noacc() at (0, 0, 2) absolute group g
+    end
+    """), registries=[in_memory])
+    source = instrument_source(instr, Flavor.MCSTAS, {}, False)
+    funnel = source[source.index('void raytrace_all_funnel'):source.index('} /* raytrace_all_funnel */')]
+    last = funnel[funnel.index('// last'):]
+    assert last.index('mccoordschange(_last_var') < last.index('_particle->_index == 3')
+    assert 'if (SCATTERED) _particle->_index = 3;' in funnel
+    assert funnel.count('else particle_restore(_particle, &_particle_save); // not SCATTERED in GROUP') == 1
