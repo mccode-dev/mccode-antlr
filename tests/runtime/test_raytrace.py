@@ -196,3 +196,29 @@ def test_funnel_when_string_functions():
     when = funnel.index('// conditional WHEN')
     for name, define in (('strcmp', '#define strcmp(a,b) str_comp(a,b)'), ('strlen', '#define strlen(a) str_len(a)')):
         assert funnel.rindex(f'#undef {name}', 0, when) < funnel.index(define) < when
+
+
+def test_funnel_jump():
+    # As in raytrace(): counters start at 0, JUMP back loops inside the kernel, but not over a SPLIT
+    from mccode_antlr.compiler.c import instrument_source
+    from mccode_antlr import Flavor
+
+    def funnel(split):
+        instr = parse_mcstas_instr(dedent(f"""
+        define instrument test_funnel_jump(dummy=0.)
+        trace
+        component origin = without_noacc() at (0, 0, 0) absolute
+        component first = without_noacc() at (0, 0, 1) absolute
+        {split} component last = without_noacc() at (0, 0, 2) absolute jump first iterate 3
+        end
+        """), registries=[in_memory])
+        source = instrument_source(instr, Flavor.MCSTAS, {}, False)
+        return source[source.index('void raytrace_all_funnel'):source.index('} /* raytrace_all_funnel */')]
+
+    code = funnel('')
+    steps = ['_logic.Jump_last_first=0;', 'flag_nocoordschange=0;', '// iterate components', '// origin', 'do { //', '// first',
+             '// last', '++_particle->_logic.Jump_last_first < 3', '} while (!ABSORBED && _particle->_index <= 3);']
+    positions = [code.index(step) for step in steps]
+    assert positions == sorted(positions)
+    assert '#error' not in code
+    assert '#error JUMP back over a SPLIT' in funnel('split 2')

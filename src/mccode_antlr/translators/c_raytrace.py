@@ -3,6 +3,34 @@ import logging
 logger = logging.getLogger(__name__)
 
 
+def jump_init_lines(source):
+    """Set the JUMP ITERATE counters of a new particle to 0"""
+    return [f'  _particle->_logic.Jump_{c.name}_{j.target}=0;' for c in source.components for j in c.jump if j.iterate]
+
+
+def jump_lines(comp):
+    """The JUMPs of a component, for raytrace() and raytrace_all_funnel(): change the index"""
+    lines = []
+    for jump in comp.jump:
+        if jump.iterate:
+            lines.extend([
+                f'      if (++_particle->_logic.Jump_{comp.name}_{jump.target} < {jump.condition:p}) {{ /* test for iteration */',
+                f'        _particle->_index = {jump.absolute_target};',  # NO -1 despite to ++ below, 0-based target
+                '        _particle->flag_nocoordschange=1; /* pass coordinate transformations when jumping */',
+                '      } else {',
+                f'        _particle->_logic.Jump_{comp.name}_{jump.target} = 0; /* reset Jump top and go forward */',
+                '      }'
+            ])
+        else:
+            lines.extend([
+                f'      if ({jump.condition:p}) {{/* conditional JUMP to {jump.target} */',
+                f'        _particle->_index = {jump.absolute_target};',  # target is 0-based, _index 1; OK
+                '        _particle->flag_nocoordschange=1; /* pass coordinate transformations when jumping */',
+                '      }'
+            ])
+    return lines
+
+
 def cogen_raytrace(source, ok_to_skip):
     lines = [
         "/* *****************************************************************************",
@@ -27,8 +55,7 @@ def cogen_raytrace(source, ok_to_skip):
     ]
     logger.debug(f"{source.name}: generating single GPU kernel or single CPU section layout")
 
-    for name, target in [(c.name, j.target) for c in source.components for j in c.jump if j.iterate]:
-        lines.append(f'  _particle->_logic.Jump_{name}_{target}=0;')
+    lines.extend(jump_init_lines(source))
 
     lines.extend([
         "  _particle->flag_nocoordschange=0; /* Init */",
@@ -107,24 +134,7 @@ def cogen_raytrace(source, ok_to_skip):
                 '      if (_particle->_restore)',
                 '        particle_restore(_particle, &_particle_save);'
             ])
-        # If we have a JUMP, change the index
-        for jump in comp.jump:
-            if jump.iterate:
-                lines.extend([
-                    f'      if (++_particle->_logic.Jump_{comp.name}_{jump.target} < {jump.condition:p}) {{ /* test for iteration */',
-                    f'        _particle->_index = {jump.absolute_target};',  # NO -1 despite to ++ below, 0-based target
-                    '        _particle->flag_nocoordschange=1; /* pass coordinate transformations when jumping */',
-                    '      } else {',
-                    f'        _particle->_logic.Jump_{comp.name}_{jump.target} = 0; /* reset Jump top and go forward */',
-                    '      }'
-                ])
-            else:
-                lines.extend([
-                    f'      if ({jump.condition:p}) {{/* conditional JUMP to {jump.target} */',
-                    f'        _particle->_index = {jump.absolute_target};',  # target is 0-based, _index 1; OK
-                    '        _particle->flag_nocoordschange=1; /* pass coordinate transformations when jumping */',
-                    '      }'
-                ])
+        lines.extend(jump_lines(comp))
         # If we are in a group handle SCATTERED
         if comp.group is not None:
             group = source.groups[comp.group]
@@ -260,7 +270,6 @@ FUNNEL_EXACT_SPLIT = '3.12.0'
 
 def cogen_funnel(source, ok_to_skip):
     from packaging.version import Version
-    from ..common.utilities import escape_str_for_c
     from ..reader.registry import mccode_registry_version
     logger.debug(f'{source.name}: generating GPU/CPU -DFUNNEL layout')
     # Exact SPLIT N, thread-local rays and -DFUNNEL_KBREAK=N, as McCode's cogen_rt_funnel
@@ -292,14 +301,10 @@ def cogen_funnel(source, ok_to_skip):
         "",
     ]
 
-    for i, c in [(i, c) for i, c in enumerate(source.components) if len(c.jump)]:
-        message = [
-            f'\nWARNING:\n --> JUMP found at COMPONENT {i}, {c.name}',
-            ' --> JUMPS are not supported in FUNNEL mode and are ignored',
-            ' --> Your instrument may give different output with FUNNEL'
-        ]
-        logger.debug('\n'.join(message))
-        lines.extend(f'printf("{escape_str_for_c(ml)}\\n");' for ml in message)
+    has_jump = any(len(c.jump) for c in source.components)
+    # {target: last component that JUMPs back to it}, 0-based
+    jump_back = {j.absolute_target: i for i, c in enumerate(source.components) for j in c.jump
+                 if j.absolute_target <= i}
 
     lines.extend([
         "  #ifdef OPENACC",
@@ -358,6 +363,8 @@ def cogen_funnel(source, ok_to_skip):
         "      #endif",
         "      srandom(_hash(_hash(seed) + cloop*gpu_innerloop + pidx)); // _particle->state usage built into srandom macro",
         "      particle_uservar_init(_particle);",
+        *jump_init_lines(source),
+        *(["      _particle->flag_nocoordschange=0;"] if has_jump else []),
         "    }",
         "",
         '    // iterate components'
@@ -365,10 +372,13 @@ def cogen_funnel(source, ok_to_skip):
     cpu_last = not source.components[0].cpu if len(source.components) else False
     particle = "&_particle_local" if exact else "&particles[pidx]"
     store = ["      particles[pidx] = _particle_local;"] if exact else []
+    jump_end = None  # last component of the open JUMP loop
     for index, comp in enumerate(source.components):
         if not comp.type.acc:
             logger.debug(f'Component {comp.name} is NOACC, CPUONLY={comp.cpu}; FUNNEL mode enabled, SPLIT within buffer')
             lines.append('        #define JUMP_FUNNEL')
+        if jump_end is not None and (comp.cpu != cpu_last or comp.split is not None):
+            lines.append(f'#error JUMP back over a SPLIT or between CPU and GPU (at {comp.name}) is not supported in FUNNEL')
         if index > 0 and (comp.cpu != cpu_last or comp.split is not None):
             lines.extend(store)
             lines.append("    }")
@@ -420,11 +430,17 @@ def cogen_funnel(source, ok_to_skip):
                 "      _class_particle _particle_save;",
             ])
 
+        if index in jump_back:
+            if jump_end is None:
+                lines.append("      do { // until the ray does not JUMP back")
+            jump_end = max(jump_back[index], index if jump_end is None else jump_end)
         lines.extend([
             f'      // {comp.name}',
         ])
         if not ok_to_skip[index]:
             lines.extend([
+                "      if (!ABSORBED && !_particle->flag_nocoordschange) { // flag activated by JUMP to pass coords change"
+                if has_jump else
                 "      if (!ABSORBED) { // also when skipping this comp, e.g. SCATTERED in GROUP",
                 "        #ifndef MULTICORE",
                 f"        if (_{comp.name}_var._rotation_is_identity) {{",
@@ -437,6 +453,8 @@ def cogen_funnel(source, ok_to_skip):
                 "      }",
             ])
         lines.append(f'      if (!ABSORBED && _particle->_index == {index+1}) {{')
+        if has_jump:
+            lines.append("        _particle->flag_nocoordschange=0; /* Reset if we came here from a JUMP */")
         if not ok_to_skip[index]:
             lines.append("        _particle_save = *_particle;")
         if len(comp.type.trace) or len(comp.extend):
@@ -446,6 +464,7 @@ def cogen_funnel(source, ok_to_skip):
                 f'        class_{comp.type.name}_trace(&_{comp.name}_var, _particle);{" /* contains EXTEND code */" if len(comp.extend) else ""}',
                 '         if (_particle->_restore) particle_restore(_particle, &_particle_save);'
             ])
+        lines.extend(jump_lines(comp))
         if comp.group is not None:
             group = source.groups[comp.group]
             if len(group.ids) < 2:
@@ -467,7 +486,10 @@ def cogen_funnel(source, ok_to_skip):
 
         lines.append("        _particle->_index++;")
         lines.append("      }")
-        if exact and not comp.cpu:  # -DFUNNEL_KBREAK=N: start a new kernel after every N-th component
+        if jump_end == index:
+            lines.append(f"      }} while (!ABSORBED && _particle->_index <= {index + 1}); // JUMP back")
+            jump_end = None
+        if exact and not comp.cpu and jump_end is None:  # -DFUNNEL_KBREAK=N: start a new kernel after every N-th component
             lines.extend([
                 f"#if defined(FUNNEL_KBREAK) && ({index + 1} % FUNNEL_KBREAK) == 0",
                 *store,
