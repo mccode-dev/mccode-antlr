@@ -380,15 +380,17 @@ def cogen_funnel(source, ok_to_skip):
         if jump_end is not None and (comp.cpu != cpu_last or comp.split is not None):
             lines.append(f'#error JUMP back over a SPLIT or between CPU and GPU (at {comp.name}) is not supported in FUNNEL')
         if index > 0 and (comp.cpu != cpu_last or comp.split is not None):
+            if comp.split is not None and exact:
+                lines.append(f"      _particle->_split = {comp.split:p};")
             lines.extend(store)
             lines.append("    }")
             if comp.split is not None and exact:
                 n = comp.name
                 lines.extend([
                     '',
-                    f"    // SPLIT {comp.split:p}: exactly SplitS copies of each live ray, in rounds that fit the buffer",
-                    f"    long split_L_{n} = funnel_compact(particles, split_save_{n}, livebatchsize, gpu_innerloop);",
-                    f"    long SplitS_{n} = {comp.split:p}; // evaluated once per batch: must not depend on the ray",
+                    "    // SPLIT: exactly _split copies of each live ray, in rounds that fit the buffer",
+                    f"    long SplitS_{n}; // largest _split",
+                    f"    long split_L_{n} = funnel_compact(particles, split_save_{n}, livebatchsize, gpu_innerloop, &SplitS_{n});",
                     f"    for (long split_done_{n} = 0; split_L_{n} > 0 && split_done_{n} < SplitS_{n}; split_done_{n} += gpu_innerloop / split_L_{n}) {{",
                     f"    livebatchsize = funnel_split_expand(particles, split_save_{n}, split_L_{n}, split_done_{n}, SplitS_{n}, gpu_innerloop);",
                 ])
