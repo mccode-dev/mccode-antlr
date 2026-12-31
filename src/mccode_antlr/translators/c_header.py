@@ -211,6 +211,9 @@ def header_pre_runtime(
       long _absorbed;  /* flag set to TRUE when this event is to be removed/ignored */
       long _scattered; /* flag set to TRUE when this event has interacted with the last component instance */
       long _restore;   /* set to true if neutron event must be restored */
+    #ifdef FUNNEL
+      long _split;     /* number of copies at the next SPLIT */
+    #endif
       long flag_nocoordschange;   /* set to true if particle is jumping */
       struct particle_logic_struct _logic;
       {uservar_string}
